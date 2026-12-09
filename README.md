@@ -11,6 +11,10 @@ Raw Android `uiautomator dump` XML files routinely exceed 40–120 KB (10,000+ t
 
 ## Quickstart
 
+### Prebuilt Binaries (macOS / Linux / Windows)
+
+Download the latest binary archive from [GitHub Releases](https://github.com/yuga-hashimoto/mobcli/releases/latest) (includes `darwin`, `linux`, and `windows` for `amd64` and `arm64` plus `checksums.txt`).
+
 ```bash
 # Install via Go
 go install github.com/yuga-hashimoto/mobcli/cmd/mobcli@latest

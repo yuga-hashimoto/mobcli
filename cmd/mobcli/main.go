@@ -13,7 +13,7 @@ import (
 	"github.com/yuga-hashimoto/mobcli/internal/uitree"
 )
 
-const version = "0.1.0"
+var version = "0.1.0"
 
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "mobcli-last-tree.json")
