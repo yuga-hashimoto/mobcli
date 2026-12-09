@@ -7,6 +7,10 @@
 ## インストールと使い方
 
 ```bash
+# Homebrew（macOS / Linux）
+brew install yuga-hashimoto/tap/mobcli
+
+# または Go
 go install github.com/yuga-hashimoto/mobcli/cmd/mobcli@latest
 mobcli devices
 mobcli dump
