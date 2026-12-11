@@ -45,10 +45,20 @@ func main() {
 		cmdDevices()
 	case "dump":
 		cmdDump(os.Args[2:])
+	case "find":
+		cmdFind(os.Args[2:])
 	case "tap":
 		cmdTap(os.Args[2:])
 	case "type":
 		cmdType(os.Args[2:])
+	case "swipe":
+		cmdSwipe(os.Args[2:])
+	case "key":
+		cmdKey(os.Args[2:])
+	case "launch":
+		cmdLaunch(os.Args[2:])
+	case "open-url":
+		cmdOpenURL(os.Args[2:])
 	case "screenshot":
 		cmdScreenshot(os.Args[2:])
 	case "crashes":
@@ -64,12 +74,17 @@ func printUsage() {
 	fmt.Print(`mobcli — Token-efficient Android (ADB) & iOS Simulator CLI for AI agents
 
 Usage:
-  mobcli devices                        List connected Android devices & booted iOS simulators
-  mobcli dump [--serial ID] [--json]    Dump semantic UI tree with @e1/@e2 refs (85-95% smaller than raw XML)
-  mobcli tap <@eN | x y> [--serial ID]  Tap an element ref from last dump or raw coordinates
-  mobcli type <text> [--serial ID]      Input text into focused field
-  mobcli screenshot <out.png>           Capture device screenshot
-  mobcli crashes [--serial ID]          Extract recent Android FATAL EXCEPTION / ANR crash blocks
+  mobcli devices                                  List connected Android devices & booted iOS simulators
+  mobcli dump [--serial ID] [--json] [--xml FILE] Dump semantic UI tree with @e1/@e2 refs (85-95% smaller)
+  mobcli find <query>                             Filter elements from the last cached dump by text, id, or role
+  mobcli tap <@eN | x y> [--text S | --id ID]     Tap by ref, label, resource-id, or raw coordinates
+  mobcli type <text> [--serial ID]                Input text into focused field
+  mobcli swipe <up|down|left|right | x1 y1 x2 y2> Swipe direction or coordinates (--duration ms)
+  mobcli key <back|home|enter|recents|KEYCODE>    Send Android keyevent
+  mobcli launch <pkg|bundle-id> [--ios]           Launch an app on Android or booted iOS Simulator
+  mobcli open-url <url> [--ios]                   Open a deep link / URL on Android or booted iOS Simulator
+  mobcli screenshot <out.png> [--ios]             Capture Android or iOS Simulator screenshot
+  mobcli crashes [--serial ID]                    Extract recent Android FATAL EXCEPTION / ANR crash blocks
 `)
 }
 
@@ -134,36 +149,79 @@ func cmdDump(args []string) {
 	}
 }
 
+func loadCachedTree() uitree.CompactTree {
+	b, err := os.ReadFile(cacheFile())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "no cached UI tree; run `mobcli dump` first")
+		os.Exit(1)
+	}
+	var tree uitree.CompactTree
+	if err := json.Unmarshal(b, &tree); err != nil {
+		fmt.Fprintf(os.Stderr, "invalid cached UI tree: %v\n", err)
+		os.Exit(1)
+	}
+	return tree
+}
+
+func cmdFind(args []string) {
+	fs := flag.NewFlagSet("find", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "Output JSON")
+	_ = fs.Parse(args)
+	query := strings.Join(fs.Args(), " ")
+	tree := loadCachedTree()
+	matches := tree.Filter(query)
+	if *asJSON {
+		b, _ := json.MarshalIndent(matches, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
+	if len(matches) == 0 {
+		fmt.Fprintf(os.Stderr, "no elements matched %q; available: %s\n", query, tree.SuggestSummary(8))
+		os.Exit(1)
+	}
+	sub := uitree.CompactTree{Elements: matches}
+	fmt.Print(sub.RenderText())
+}
+
 func cmdTap(args []string) {
 	fs := flag.NewFlagSet("tap", flag.ExitOnError)
 	serial := fs.String("serial", "", "Android device serial")
+	byText := fs.String("text", "", "Tap element matching label text from last dump")
+	byID := fs.String("id", "", "Tap element matching resource-id from last dump")
 	_ = fs.Parse(args)
 	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: mobcli tap <@eN | x y>")
-		os.Exit(1)
-	}
 
 	var x, y int
-	if strings.HasPrefix(rest[0], "@e") {
-		b, err := os.ReadFile(cacheFile())
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "no cached UI tree; run `mobcli dump` first")
-			os.Exit(1)
-		}
-		var tree uitree.CompactTree
-		_ = json.Unmarshal(b, &tree)
-		el, ok := tree.FindRef(rest[0])
+	switch {
+	case *byText != "":
+		tree := loadCachedTree()
+		el, ok := tree.FindByText(*byText)
 		if !ok {
-			fmt.Fprintf(os.Stderr, "ref %s not found in last dump\n", rest[0])
+			fmt.Fprintf(os.Stderr, "text %q not found in last dump; available: %s\n", *byText, tree.SuggestSummary(8))
 			os.Exit(1)
 		}
 		x, y = el.CenterX, el.CenterY
-	} else if len(rest) >= 2 {
+	case *byID != "":
+		tree := loadCachedTree()
+		el, ok := tree.FindByID(*byID)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "id %q not found in last dump; available: %s\n", *byID, tree.SuggestSummary(8))
+			os.Exit(1)
+		}
+		x, y = el.CenterX, el.CenterY
+	case len(rest) >= 1 && strings.HasPrefix(rest[0], "@e"):
+		tree := loadCachedTree()
+		el, ok := tree.FindRef(rest[0])
+		if !ok {
+			fmt.Fprintf(os.Stderr, "ref %s not found in last dump; available: %s\n", rest[0], tree.SuggestSummary(8))
+			os.Exit(1)
+		}
+		x, y = el.CenterX, el.CenterY
+	case len(rest) >= 2:
 		x, _ = strconv.Atoi(rest[0])
 		y, _ = strconv.Atoi(rest[1])
-	} else {
-		fmt.Fprintln(os.Stderr, "usage: mobcli tap <@eN | x y>")
+	default:
+		fmt.Fprintln(os.Stderr, "usage: mobcli tap <@eN | x y> [--text S | --id ID]")
 		os.Exit(1)
 	}
 
@@ -187,13 +245,156 @@ func cmdType(args []string) {
 	fmt.Printf("typed %q\n", text)
 }
 
+func cmdSwipe(args []string) {
+	fs := flag.NewFlagSet("swipe", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial")
+	duration := fs.Int("duration", 300, "Swipe duration in milliseconds")
+	_ = fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: mobcli swipe <up|down|left|right | x1 y1 x2 y2> [--duration 300]")
+		os.Exit(1)
+	}
+
+	var x1, y1, x2, y2 int
+	if len(rest) == 1 {
+		switch strings.ToLower(rest[0]) {
+		case "up":
+			x1, y1, x2, y2 = 540, 1600, 540, 600
+		case "down":
+			x1, y1, x2, y2 = 540, 600, 540, 1600
+		case "left":
+			x1, y1, x2, y2 = 900, 1100, 180, 1100
+		case "right":
+			x1, y1, x2, y2 = 180, 1100, 900, 1100
+		default:
+			fmt.Fprintf(os.Stderr, "unknown swipe direction %q (use up|down|left|right or x1 y1 x2 y2)\n", rest[0])
+			os.Exit(1)
+		}
+	} else if len(rest) >= 4 {
+		x1, _ = strconv.Atoi(rest[0])
+		y1, _ = strconv.Atoi(rest[1])
+		x2, _ = strconv.Atoi(rest[2])
+		y2, _ = strconv.Atoi(rest[3])
+	} else {
+		fmt.Fprintln(os.Stderr, "usage: mobcli swipe <up|down|left|right | x1 y1 x2 y2> [--duration 300]")
+		os.Exit(1)
+	}
+
+	if out, err := runADB(*serial, "shell", "input", "swipe",
+		strconv.Itoa(x1), strconv.Itoa(y1), strconv.Itoa(x2), strconv.Itoa(y2), strconv.Itoa(*duration)); err != nil {
+		fmt.Fprintf(os.Stderr, "swipe failed: %v %s\n", err, out)
+		os.Exit(1)
+	}
+	fmt.Printf("swiped (%d,%d) -> (%d,%d) in %dms\n", x1, y1, x2, y2, *duration)
+}
+
+func cmdKey(args []string) {
+	fs := flag.NewFlagSet("key", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial")
+	_ = fs.Parse(args)
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: mobcli key <back|home|enter|recents|tab|del|KEYCODE>")
+		os.Exit(1)
+	}
+	alias := map[string]string{
+		"back":    "KEYCODE_BACK",
+		"home":    "KEYCODE_HOME",
+		"enter":   "KEYCODE_ENTER",
+		"recents": "KEYCODE_APP_SWITCH",
+		"tab":     "KEYCODE_TAB",
+		"del":     "KEYCODE_DEL",
+	}
+	raw := fs.Arg(0)
+	code := raw
+	if mapped, ok := alias[strings.ToLower(raw)]; ok {
+		code = mapped
+	}
+	if out, err := runADB(*serial, "shell", "input", "keyevent", code); err != nil {
+		fmt.Fprintf(os.Stderr, "keyevent failed: %v %s\n", err, out)
+		os.Exit(1)
+	}
+	fmt.Printf("sent key %s\n", code)
+}
+
+func cmdLaunch(args []string) {
+	fs := flag.NewFlagSet("launch", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial or iOS Simulator UDID (default: booted)")
+	ios := fs.Bool("ios", false, "Target iOS Simulator via xcrun simctl")
+	_ = fs.Parse(args)
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: mobcli launch <package|bundle-id> [--ios] [--serial ID]")
+		os.Exit(1)
+	}
+	target := fs.Arg(0)
+	if *ios {
+		sim := *serial
+		if sim == "" {
+			sim = "booted"
+		}
+		if out, err := exec.Command("xcrun", "simctl", "launch", sim, target).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "simctl launch failed: %v %s\n", err, string(out))
+			os.Exit(1)
+		}
+		fmt.Printf("launched iOS app %s on %s\n", target, sim)
+		return
+	}
+	if out, err := runADB(*serial, "shell", "monkey", "-p", target, "-c", "android.intent.category.LAUNCHER", "1"); err != nil {
+		fmt.Fprintf(os.Stderr, "launch failed: %v %s\n", err, out)
+		os.Exit(1)
+	}
+	fmt.Printf("launched Android app %s\n", target)
+}
+
+func cmdOpenURL(args []string) {
+	fs := flag.NewFlagSet("open-url", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial or iOS Simulator UDID (default: booted)")
+	ios := fs.Bool("ios", false, "Target iOS Simulator via xcrun simctl")
+	_ = fs.Parse(args)
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: mobcli open-url <url> [--ios] [--serial ID]")
+		os.Exit(1)
+	}
+	url := fs.Arg(0)
+	if *ios {
+		sim := *serial
+		if sim == "" {
+			sim = "booted"
+		}
+		if out, err := exec.Command("xcrun", "simctl", "openurl", sim, url).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "simctl openurl failed: %v %s\n", err, string(out))
+			os.Exit(1)
+		}
+		fmt.Printf("opened %s on iOS %s\n", url, sim)
+		return
+	}
+	if out, err := runADB(*serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url); err != nil {
+		fmt.Fprintf(os.Stderr, "open-url failed: %v %s\n", err, out)
+		os.Exit(1)
+	}
+	fmt.Printf("opened %s on Android\n", url)
+}
+
 func cmdScreenshot(args []string) {
 	fs := flag.NewFlagSet("screenshot", flag.ExitOnError)
-	serial := fs.String("serial", "", "Android device serial")
+	serial := fs.String("serial", "", "Android device serial or iOS Simulator UDID (default: booted)")
+	ios := fs.Bool("ios", false, "Capture booted iOS Simulator screenshot via xcrun simctl")
 	_ = fs.Parse(args)
 	outPath := "screen.png"
 	if fs.NArg() > 0 {
 		outPath = fs.Arg(0)
+	}
+	if *ios {
+		sim := *serial
+		if sim == "" {
+			sim = "booted"
+		}
+		if out, err := exec.Command("xcrun", "simctl", "io", sim, "screenshot", outPath).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "ios screenshot failed: %v %s\n", err, string(out))
+			os.Exit(1)
+		}
+		fmt.Printf("saved iOS screenshot %s\n", outPath)
+		return
 	}
 	cmdArgs := []string{}
 	if *serial != "" {

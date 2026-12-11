@@ -30,19 +30,46 @@ mobcli dump
 # @e1 Button #btn_login "Sign In" [tap] (540,1270)
 # @e2 EditText #input_email "Email address" [tap] (540,860)
 
-# 3. Tap by ref & type text
+# 3. Tap by ref, label, or resource ID, type text, swipe & navigate
 mobcli tap @e2
 mobcli type "qa@example.com"
-mobcli tap @e1
+mobcli tap --text "Sign In"
+mobcli swipe up
+mobcli key back
 
-# 4. Capture screenshot or inspect recent crashes
+# 4. Launch apps / deep links & capture screenshots (Android or iOS Simulator)
+mobcli launch com.example.app
+mobcli open-url --ios "myapp://checkout"
 mobcli screenshot result.png
+mobcli screenshot --ios ios_result.png
 mobcli crashes
 ```
+
+## Commands
+
+| Command | Description |
+| :--- | :--- |
+| `mobcli devices` | List connected Android devices (`adb`) and booted iOS Simulators (`xcrun simctl`) |
+| `mobcli dump [--json] [--xml FILE]` | Dump compact semantic UI tree with `@e1`/`@e2` refs (85–95% smaller than raw XML) |
+| `mobcli find <query>` | Filter elements from the last cached dump by text, resource ID, or role |
+| `mobcli tap <@eN \| x y> [--text S \| --id ID]` | Tap by ref, label, resource ID, or coordinates (prints available refs on miss) |
+| `mobcli type <text>` | Input text into the focused Android field |
+| `mobcli swipe <up\|down\|left\|right \| x1 y1 x2 y2>` | Perform directional or coordinate swipe (`--duration ms`) |
+| `mobcli key <back\|home\|enter\|recents\|KEYCODE>` | Send Android keyevent |
+| `mobcli launch <pkg\|bundle-id> [--ios]` | Launch an app on Android or booted iOS Simulator |
+| `mobcli open-url <url> [--ios]` | Open a deep link / URL on Android or booted iOS Simulator |
+| `mobcli screenshot <out.png> [--ios]` | Capture Android or iOS Simulator screenshot |
+| `mobcli crashes` | Extract recent Android crash logcat blocks |
 
 ## Bundled Agent Skill
 
 Copy `SKILL.md` into `.claude/skills/mobcli/SKILL.md` (or `.codex/skills/`, `.gemini/skills/`) so your coding agent automatically knows how to drive `mobcli`.
+
+## Related QA & AI-Agent OSS
+
+- [qa-skills](https://github.com/yuga-hashimoto/qa-skills) — 12 QA & test-engineering Agent Skills for Claude Code, Codex, Cursor, and Gemini CLI
+- [testslim](https://github.com/yuga-hashimoto/testslim) — Compress verbose Go, Jest, Vitest, Pytest, Cargo, Playwright, Gradle & JUnit test logs by 80–95%
+- [testlint-ai](https://github.com/yuga-hashimoto/testlint-ai) — Zero-dependency linter & GitHub Action catching AI-generated test theater
 
 ## License
 
