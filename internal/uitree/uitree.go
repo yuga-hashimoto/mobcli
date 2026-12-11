@@ -157,6 +157,84 @@ func (c CompactTree) FindRef(ref string) (Element, bool) {
 	return Element{}, false
 }
 
+// FindByText locates an element by label (exact case-insensitive first, then substring).
+func (c CompactTree) FindByText(query string) (Element, bool) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return Element{}, false
+	}
+	for _, e := range c.Elements {
+		if strings.ToLower(e.Label) == q {
+			return e, true
+		}
+	}
+	for _, e := range c.Elements {
+		if strings.Contains(strings.ToLower(e.Label), q) {
+			return e, true
+		}
+	}
+	return Element{}, false
+}
+
+// FindByID locates an element by short resource-id (exact first, then case-insensitive substring).
+func (c CompactTree) FindByID(id string) (Element, bool) {
+	q := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(id, "#")))
+	if q == "" {
+		return Element{}, false
+	}
+	for _, e := range c.Elements {
+		if strings.ToLower(e.ResourceID) == q {
+			return e, true
+		}
+	}
+	for _, e := range c.Elements {
+		if strings.Contains(strings.ToLower(e.ResourceID), q) {
+			return e, true
+		}
+	}
+	return Element{}, false
+}
+
+// Filter returns all elements matching query across label, resource-id, or role.
+func (c CompactTree) Filter(query string) []Element {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return c.Elements
+	}
+	var out []Element
+	for _, e := range c.Elements {
+		if strings.Contains(strings.ToLower(e.Label), q) ||
+			strings.Contains(strings.ToLower(e.ResourceID), q) ||
+			strings.Contains(strings.ToLower(e.Role), q) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// SuggestSummary returns a compact hint listing up to limit visible elements for AI self-correction.
+func (c CompactTree) SuggestSummary(limit int) string {
+	if len(c.Elements) == 0 {
+		return "(no elements in last dump)"
+	}
+	if limit <= 0 || limit > len(c.Elements) {
+		limit = len(c.Elements)
+	}
+	parts := make([]string, 0, limit)
+	for i := 0; i < limit; i++ {
+		e := c.Elements[i]
+		desc := e.Ref
+		if e.ResourceID != "" {
+			desc += " #" + e.ResourceID
+		}
+		if e.Label != "" {
+			desc += fmt.Sprintf(" %q", e.Label)
+		}
+		parts = append(parts, desc)
+	}
+	return strings.Join(parts, ", ")
+}
+
 func centerOf(bounds string) (int, int, bool) {
 	m := boundsRe.FindStringSubmatch(bounds)
 	if len(m) != 5 {

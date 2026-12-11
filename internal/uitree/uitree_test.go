@@ -40,3 +40,26 @@ func TestParseAndroidXML(t *testing.T) {
 		t.Fatalf("expected >70%% reduction, got %.1f%%", tree.ReductionPct)
 	}
 }
+
+func TestSmartSelectorsAndSuggestions(t *testing.T) {
+	tree, err := ParseAndroidXML(sampleAndroidXML)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	el, ok := tree.FindByText("sign in")
+	if !ok || el.Ref != "@e1" {
+		t.Fatalf("expected @e1 for FindByText, got %+v (%v)", el, ok)
+	}
+	el, ok = tree.FindByID("#input_email")
+	if !ok || el.Ref != "@e2" {
+		t.Fatalf("expected @e2 for FindByID, got %+v (%v)", el, ok)
+	}
+	matches := tree.Filter("email")
+	if len(matches) != 1 || matches[0].Ref != "@e2" {
+		t.Fatalf("unexpected Filter matches: %+v", matches)
+	}
+	hint := tree.SuggestSummary(5)
+	if !strings.Contains(hint, "@e1") || !strings.Contains(hint, "Sign In") {
+		t.Fatalf("unexpected SuggestSummary: %s", hint)
+	}
+}
