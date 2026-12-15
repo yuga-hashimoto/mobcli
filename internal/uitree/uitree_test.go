@@ -62,4 +62,10 @@ func TestSmartSelectorsAndSuggestions(t *testing.T) {
 	if !strings.Contains(hint, "@e1") || !strings.Contains(hint, "Sign In") {
 		t.Fatalf("unexpected SuggestSummary: %s", hint)
 	}
+	if el, ok := tree.Match("", "btn_login"); !ok || el.Ref != "@e1" {
+		t.Fatalf("expected Match by id -> @e1, got %+v (%v)", el, ok)
+	}
+	if _, ok := tree.Match("NonExistent", ""); ok {
+		t.Fatalf("expected Match miss for NonExistent")
+	}
 }

@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yuga-hashimoto/mobcli/internal/uitree"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "mobcli-last-tree.json")
@@ -47,6 +48,10 @@ func main() {
 		cmdDump(os.Args[2:])
 	case "find":
 		cmdFind(os.Args[2:])
+	case "wait-for":
+		cmdWaitFor(os.Args[2:])
+	case "assert":
+		cmdAssert(os.Args[2:])
 	case "tap":
 		cmdTap(os.Args[2:])
 	case "type":
@@ -77,6 +82,8 @@ Usage:
   mobcli devices                                  List connected Android devices & booted iOS simulators
   mobcli dump [--serial ID] [--json] [--xml FILE] Dump semantic UI tree with @e1/@e2 refs (85-95% smaller)
   mobcli find <query>                             Filter elements from the last cached dump by text, id, or role
+  mobcli wait-for <text | --id ID> [--absent]     Poll Android UI tree until element appears/disappears (--timeout 10)
+  mobcli assert <text | --id ID> [--absent]       Assert element presence/absence (exit 0/1; --fresh for live dump)
   mobcli tap <@eN | x y> [--text S | --id ID]     Tap by ref, label, resource-id, or raw coordinates
   mobcli type <text> [--serial ID]                Input text into focused field
   mobcli swipe <up|down|left|right | x1 y1 x2 y2> Swipe direction or coordinates (--duration ms)
@@ -103,6 +110,24 @@ func cmdDevices() {
 	}
 }
 
+func dumpTreeFromADB(serial string) (uitree.CompactTree, error) {
+	if _, err := runADB(serial, "shell", "uiautomator", "dump", "/sdcard/mobcli_dump.xml"); err != nil {
+		return uitree.CompactTree{}, fmt.Errorf("uiautomator dump failed: %w", err)
+	}
+	out, err := runADB(serial, "exec-out", "cat", "/sdcard/mobcli_dump.xml")
+	if err != nil {
+		return uitree.CompactTree{}, fmt.Errorf("read dump failed: %w", err)
+	}
+	tree, err := uitree.ParseAndroidXML(out)
+	if err != nil {
+		return uitree.CompactTree{}, err
+	}
+	if b, err := json.Marshal(tree); err == nil {
+		_ = os.WriteFile(cacheFile(), b, 0o600)
+	}
+	return tree, nil
+}
+
 func cmdDump(args []string) {
 	fs := flag.NewFlagSet("dump", flag.ExitOnError)
 	serial := fs.String("serial", "", "Android device serial")
@@ -110,34 +135,26 @@ func cmdDump(args []string) {
 	fromFile := fs.String("xml", "", "Parse a local uiautomator XML file instead of calling adb")
 	_ = fs.Parse(args)
 
-	var xmlText string
+	var tree uitree.CompactTree
+	var err error
 	if *fromFile != "" {
-		b, err := os.ReadFile(*fromFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "read xml: %v\n", err)
+		b, readErr := os.ReadFile(*fromFile)
+		if readErr != nil {
+			fmt.Fprintf(os.Stderr, "read xml: %v\n", readErr)
 			os.Exit(1)
 		}
-		xmlText = string(b)
+		tree, err = uitree.ParseAndroidXML(string(b))
+		if err == nil {
+			if cached, mErr := json.Marshal(tree); mErr == nil {
+				_ = os.WriteFile(cacheFile(), cached, 0o600)
+			}
+		}
 	} else {
-		if _, err := runADB(*serial, "shell", "uiautomator", "dump", "/sdcard/mobcli_dump.xml"); err != nil {
-			fmt.Fprintf(os.Stderr, "uiautomator dump failed: %v\n", err)
-			os.Exit(1)
-		}
-		out, err := runADB(*serial, "exec-out", "cat", "/sdcard/mobcli_dump.xml")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "read dump failed: %v\n", err)
-			os.Exit(1)
-		}
-		xmlText = out
+		tree, err = dumpTreeFromADB(*serial)
 	}
-
-	tree, err := uitree.ParseAndroidXML(xmlText)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
-	}
-	if b, err := json.Marshal(tree); err == nil {
-		_ = os.WriteFile(cacheFile(), b, 0o600)
 	}
 	if *asJSON {
 		j, _ := tree.RenderJSON()
@@ -181,6 +198,116 @@ func cmdFind(args []string) {
 	}
 	sub := uitree.CompactTree{Elements: matches}
 	fmt.Print(sub.RenderText())
+}
+
+func formatTarget(text, id string) string {
+	if id != "" {
+		return fmt.Sprintf("id=%q", id)
+	}
+	return fmt.Sprintf("text=%q", text)
+}
+
+func cmdWaitFor(args []string) {
+	fs := flag.NewFlagSet("wait-for", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial")
+	byID := fs.String("id", "", "Match element by resource-id")
+	absent := fs.Bool("absent", false, "Wait until matching element disappears")
+	timeoutSec := fs.Int("timeout", 10, "Timeout in seconds")
+	intervalMs := fs.Int("interval", 500, "Polling interval in milliseconds")
+	_ = fs.Parse(args)
+	text := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	if text == "" && *byID == "" {
+		fmt.Fprintln(os.Stderr, "usage: mobcli wait-for <text | --id ID> [--absent] [--timeout 10] [--interval 500] [--serial ID]")
+		os.Exit(1)
+	}
+	if *timeoutSec <= 0 {
+		*timeoutSec = 10
+	}
+	if *intervalMs <= 0 {
+		*intervalMs = 500
+	}
+
+	target := formatTarget(text, *byID)
+	deadline := time.Now().Add(time.Duration(*timeoutSec) * time.Second)
+	interval := time.Duration(*intervalMs) * time.Millisecond
+	var lastTree uitree.CompactTree
+	var lastErr error
+
+	for {
+		tree, err := dumpTreeFromADB(*serial)
+		if err != nil {
+			lastErr = err
+		} else {
+			lastTree = tree
+			el, found := tree.Match(text, *byID)
+			if *absent {
+				if !found {
+					fmt.Printf("absent confirmed: %s\n", target)
+					return
+				}
+			} else if found {
+				fmt.Printf("found %s: %s (%d, %d) %q\n", target, el.Ref, el.CenterX, el.CenterY, el.Label)
+				return
+			}
+		}
+
+		if time.Now().After(deadline) {
+			if lastErr != nil && len(lastTree.Elements) == 0 {
+				fmt.Fprintf(os.Stderr, "timeout waiting for %s after %ds: %v\n", target, *timeoutSec, lastErr)
+			} else if *absent {
+				fmt.Fprintf(os.Stderr, "timeout waiting for %s to disappear after %ds; available: %s\n",
+					target, *timeoutSec, lastTree.SuggestSummary(8))
+			} else {
+				fmt.Fprintf(os.Stderr, "timeout waiting for %s after %ds; available: %s\n",
+					target, *timeoutSec, lastTree.SuggestSummary(8))
+			}
+			os.Exit(1)
+		}
+		time.Sleep(interval)
+	}
+}
+
+func cmdAssert(args []string) {
+	fs := flag.NewFlagSet("assert", flag.ExitOnError)
+	serial := fs.String("serial", "", "Android device serial")
+	byID := fs.String("id", "", "Assert element by resource-id")
+	absent := fs.Bool("absent", false, "Assert that element is NOT present")
+	fresh := fs.Bool("fresh", false, "Dump a live UI tree via adb instead of reading the cached dump")
+	_ = fs.Parse(args)
+	text := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	if text == "" && *byID == "" {
+		fmt.Fprintln(os.Stderr, "usage: mobcli assert <text | --id ID> [--absent] [--fresh] [--serial ID]")
+		os.Exit(1)
+	}
+
+	var tree uitree.CompactTree
+	if *fresh {
+		var err error
+		tree, err = dumpTreeFromADB(*serial)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+	} else {
+		tree = loadCachedTree()
+	}
+
+	target := formatTarget(text, *byID)
+	el, found := tree.Match(text, *byID)
+	if *absent {
+		if found {
+			fmt.Fprintf(os.Stderr, "assert failed: expected %s to be absent, but found %s (%d, %d) %q\n",
+				target, el.Ref, el.CenterX, el.CenterY, el.Label)
+			os.Exit(1)
+		}
+		fmt.Printf("assert passed: %s is absent\n", target)
+		return
+	}
+	if !found {
+		fmt.Fprintf(os.Stderr, "assert failed: %s not found; available: %s\n", target, tree.SuggestSummary(8))
+		os.Exit(1)
+	}
+	fmt.Printf("assert passed: %s -> %s (%d, %d) %q\n", target, el.Ref, el.CenterX, el.CenterY, el.Label)
 }
 
 func cmdTap(args []string) {
