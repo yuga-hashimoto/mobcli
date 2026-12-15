@@ -16,4 +16,7 @@ Use `mobcli` whenever testing or debugging a mobile app on a connected Android d
    - `mobcli tap @e3` or `mobcli tap --text "Sign In"` or `mobcli tap --id btn_login`
    - `mobcli type "hello@example.com"`
    - `mobcli swipe up` / `mobcli key back`
-5. Capture visual proof (`mobcli screenshot after_login.png` or `mobcli screenshot --ios after_login.png`) or inspect crashes (`mobcli crashes`).
+5. Wait & assert deterministically (avoid blind `sleep`):
+   - `mobcli wait-for "Dashboard" --timeout 10` or `mobcli wait-for "Loading" --absent`
+   - `mobcli assert "Order Confirmed" --fresh`
+6. Capture visual proof (`mobcli screenshot after_login.png` or `mobcli screenshot --ios after_login.png`) or inspect crashes (`mobcli crashes`).

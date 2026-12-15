@@ -2,7 +2,7 @@
 
 **AIコーディングエージェントから Android（ADB）実機・エミュレータおよび iOS Simulator を低トークンで操作・検証できる単一GoバイナリCLI**です。
 
-`uiautomator dump` の生XML（数万トークン）から不要なレイアウト階層を削ぎ落とし、`@e1`・`@e2` の参照ID付きセマンティックUIツリーへ85〜95%圧縮します。`mobcli tap`（`@eN` / `--text` / `--id`）・`find`・`type`・`swipe`・`key`・`launch`・`open-url`・`screenshot`（Android / `--ios`）・`crashes` でエージェントが自律的にモバイルQAを実行できます。
+`uiautomator dump` の生XML（数万トークン）から不要なレイアウト階層を削ぎ落とし、`@e1`・`@e2` の参照ID付きセマンティックUIツリーへ85〜95%圧縮します。`mobcli tap`（`@eN` / `--text` / `--id`）・`find`・`wait-for`（`--absent`対応）・`assert`・`type`・`swipe`・`key`・`launch`・`open-url`・`screenshot`（Android / `--ios`）・`crashes` でエージェントが自律的にモバイルQAを実行できます。
 
 ## インストールと使い方
 

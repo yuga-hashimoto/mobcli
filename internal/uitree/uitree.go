@@ -212,6 +212,17 @@ func (c CompactTree) Filter(query string) []Element {
 	return out
 }
 
+// Match locates an element by resource-id (when id != "") or label text (when text != "").
+func (c CompactTree) Match(text, id string) (Element, bool) {
+	if strings.TrimSpace(id) != "" {
+		return c.FindByID(id)
+	}
+	if strings.TrimSpace(text) != "" {
+		return c.FindByText(text)
+	}
+	return Element{}, false
+}
+
 // SuggestSummary returns a compact hint listing up to limit visible elements for AI self-correction.
 func (c CompactTree) SuggestSummary(limit int) string {
 	if len(c.Elements) == 0 {

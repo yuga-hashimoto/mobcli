@@ -52,6 +52,8 @@ mobcli crashes
 | `mobcli devices` | List connected Android devices (`adb`) and booted iOS Simulators (`xcrun simctl`) |
 | `mobcli dump [--json] [--xml FILE]` | Dump compact semantic UI tree with `@e1`/`@e2` refs (85–95% smaller than raw XML) |
 | `mobcli find <query>` | Filter elements from the last cached dump by text, resource ID, or role |
+| `mobcli wait-for <text> [--id ID] [--absent] [--timeout 10]` | Poll UI tree until an element appears (or disappears with `--absent`) and cache refs |
+| `mobcli assert <text> [--id ID] [--absent] [--fresh]` | Deterministic pass/fail UI state check (exit 0/1) with visible element hints on failure |
 | `mobcli tap <@eN \| x y> [--text S \| --id ID]` | Tap by ref, label, resource ID, or coordinates (prints available refs on miss) |
 | `mobcli type <text>` | Input text into the focused Android field |
 | `mobcli swipe <up\|down\|left\|right \| x1 y1 x2 y2>` | Perform directional or coordinate swipe (`--duration ms`) |
