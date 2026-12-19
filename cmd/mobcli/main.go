@@ -11,10 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuga-hashimoto/mobcli/internal/mcp"
 	"github.com/yuga-hashimoto/mobcli/internal/uitree"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "mobcli-last-tree.json")
@@ -68,6 +69,8 @@ func main() {
 		cmdScreenshot(os.Args[2:])
 	case "crashes":
 		cmdCrashes(os.Args[2:])
+	case "mcp":
+		cmdMCP()
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", sub)
 		printUsage()
@@ -92,7 +95,23 @@ Usage:
   mobcli open-url <url> [--ios]                   Open a deep link / URL on Android or booted iOS Simulator
   mobcli screenshot <out.png> [--ios]             Capture Android or iOS Simulator screenshot
   mobcli crashes [--serial ID]                    Extract recent Android FATAL EXCEPTION / ANR crash blocks
+  mobcli mcp                                      Run zero-dependency stdio MCP server (13 tools)
 `)
+}
+
+func cmdMCP() {
+	bin, err := os.Executable()
+	if err != nil {
+		bin = os.Args[0]
+	}
+	srv := &mcp.Server{
+		Version: version,
+		Exec:    mcp.DefaultExecutor(bin),
+	}
+	if err := srv.Serve(os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "mobcli mcp error: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func cmdDevices() {

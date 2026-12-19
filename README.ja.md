@@ -18,11 +18,16 @@ mobcli dump
 mobcli tap --text "Sign In"
 mobcli swipe up
 mobcli screenshot --ios result.png
+
+# ゼロ依存の stdio MCP サーバーとして登録（Node/Python不要）
+claude mcp add mobcli -- mobcli mcp
+codex mcp add mobcli mobcli mcp
+gemini mcp add mobcli mobcli mcp
 ```
 
 ## 関連OSS
 
-- [qa-skills](https://github.com/yuga-hashimoto/qa-skills) — QA・テスト設計向け Agent Skills 12種
+- [qa-skills](https://github.com/yuga-hashimoto/qa-skills) — QA・テスト設計向け Agent Skills 15種
 - [testslim](https://github.com/yuga-hashimoto/testslim) — 冗長なテストログを80〜95%圧縮する単一GoバイナリCLI
 - [testlint-ai](https://github.com/yuga-hashimoto/testlint-ai) — AI生成テストの形骸化（テストシアター）を検出するリンター＆GitHub Action
 
