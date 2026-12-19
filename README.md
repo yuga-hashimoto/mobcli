@@ -62,6 +62,22 @@ mobcli crashes
 | `mobcli open-url <url> [--ios]` | Open a deep link / URL on Android or booted iOS Simulator |
 | `mobcli screenshot <out.png> [--ios]` | Capture Android or iOS Simulator screenshot |
 | `mobcli crashes` | Extract recent Android crash logcat blocks |
+| `mobcli mcp` | Run as a zero-dependency stdio MCP server (13 tools; works with Claude Code, Codex, Cursor, Gemini CLI) |
+
+## Run as a Zero-Dependency MCP Server (`mobcli mcp`)
+
+Unlike Node/Python mobile MCP servers, `mobcli mcp` runs directly from the single Go binary over stdio JSON-RPC 2.0 (supporting both classic `initialize` and stateless `2026-07-28` `server/discover`):
+
+```bash
+# Claude Code
+claude mcp add mobcli -- mobcli mcp
+
+# Codex CLI
+codex mcp add mobcli mobcli mcp
+
+# Gemini CLI
+gemini mcp add mobcli mobcli mcp
+```
 
 ## Bundled Agent Skill
 
@@ -69,7 +85,7 @@ Copy `SKILL.md` into `.claude/skills/mobcli/SKILL.md` (or `.codex/skills/`, `.ge
 
 ## Related QA & AI-Agent OSS
 
-- [qa-skills](https://github.com/yuga-hashimoto/qa-skills) — 12 QA & test-engineering Agent Skills for Claude Code, Codex, Cursor, and Gemini CLI
+- [qa-skills](https://github.com/yuga-hashimoto/qa-skills) — 15 QA & test-engineering Agent Skills for Claude Code, Codex, Cursor, and Gemini CLI
 - [testslim](https://github.com/yuga-hashimoto/testslim) — Compress verbose Go, Jest, Vitest, Pytest, Cargo, Playwright, Gradle & JUnit test logs by 80–95%
 - [testlint-ai](https://github.com/yuga-hashimoto/testlint-ai) — Zero-dependency linter & GitHub Action catching AI-generated test theater
 
