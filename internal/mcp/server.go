@@ -3,9 +3,11 @@ package mcp
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -198,12 +200,12 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "mobcli_screenshot",
-			Description: "Capture a PNG screenshot from Android or booted iOS Simulator.",
+			Description: "Capture a PNG screenshot from Android or booted iOS Simulator (returns inline MCP image content block by default).",
 			InputSchema: map[string]any{
-				"type":     "object",
-				"required": []string{"out"},
+				"type": "object",
 				"properties": map[string]any{
-					"out":    map[string]any{"type": "string", "description": "Output PNG file path"},
+					"out":    map[string]any{"type": "string", "description": "Optional output PNG file path (uses a temporary file if omitted)"},
+					"inline": map[string]any{"type": "boolean", "description": "Return inline base64 PNG image content block (default true)"},
 					"ios":    iosProp,
 					"serial": serialProp,
 				},
@@ -375,19 +377,33 @@ func buildCLIArgs(name string, args map[string]any) ([]string, error) {
 		return append(cmd, u), nil
 	case "mobcli_screenshot":
 		out := strArg(args, "out")
-		if out == "" {
-			return nil, fmt.Errorf("missing required argument: out")
-		}
 		cmd := addSerial([]string{"screenshot"})
 		if boolArg(args, "ios") {
 			cmd = append(cmd, "--ios")
 		}
-		return append(cmd, out), nil
+		if out != "" {
+			cmd = append(cmd, out)
+		}
+		return cmd, nil
 	case "mobcli_crashes":
 		return addSerial([]string{"crashes"}), nil
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}
+}
+
+func boolArgDefault(m map[string]any, key string, def bool) bool {
+	if m == nil {
+		return def
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return def
 }
 
 func (s *Server) HandleLine(line []byte) ([]byte, bool) {
@@ -437,6 +453,25 @@ func (s *Server) HandleLine(line []byte) ([]byte, bool) {
 			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
 			break
 		}
+		var screenshotPath string
+		var cleanupScreenshot bool
+		wantInlineImage := false
+		if p.Name == "mobcli_screenshot" {
+			wantInlineImage = boolArgDefault(p.Arguments, "inline", true)
+			screenshotPath = strArg(p.Arguments, "out")
+			if screenshotPath == "" {
+				f, tmpErr := os.CreateTemp("", "mobcli-mcp-*.png")
+				if tmpErr != nil {
+					resp.Error = &rpcError{Code: -32603, Message: fmt.Sprintf("create temp screenshot: %v", tmpErr)}
+					break
+				}
+				screenshotPath = f.Name()
+				_ = f.Close()
+				cleanupScreenshot = true
+				cliArgs = append(cliArgs, screenshotPath)
+			}
+		}
+
 		stdout, stderr, execErr := s.Exec(cliArgs)
 		combined := strings.TrimSpace(stdout)
 		if sErr := strings.TrimSpace(stderr); sErr != "" {
@@ -452,10 +487,23 @@ func (s *Server) HandleLine(line []byte) ([]byte, bool) {
 		if combined == "" {
 			combined = "ok"
 		}
+		content := []map[string]any{
+			{"type": "text", "text": combined},
+		}
+		if p.Name == "mobcli_screenshot" && execErr == nil && wantInlineImage && screenshotPath != "" {
+			if imgBytes, readErr := os.ReadFile(screenshotPath); readErr == nil && len(imgBytes) > 0 {
+				content = append(content, map[string]any{
+					"type":     "image",
+					"data":     base64.StdEncoding.EncodeToString(imgBytes),
+					"mimeType": "image/png",
+				})
+			}
+		}
+		if cleanupScreenshot && screenshotPath != "" {
+			_ = os.Remove(screenshotPath)
+		}
 		resp.Result = map[string]any{
-			"content": []map[string]any{
-				{"type": "text", "text": combined},
-			},
+			"content": content,
 			"isError": execErr != nil,
 		}
 	default:

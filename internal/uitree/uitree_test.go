@@ -69,3 +69,14 @@ func TestSmartSelectorsAndSuggestions(t *testing.T) {
 		t.Fatalf("expected Match miss for NonExistent")
 	}
 }
+
+func TestEmptyEditTextUsesHintAsLabel(t *testing.T) {
+	xml := `<hierarchy rotation="0"><node text="" hint="Email address" content-desc="" resource-id="com.app:id/email" class="android.widget.EditText" clickable="true" bounds="[10,20][310,120]"/></hierarchy>`
+	tree, err := ParseAndroidXML(xml)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tree.Elements) != 1 || tree.Elements[0].Label != "Email address" {
+		t.Fatalf("expected hint fallback label, got %+v", tree.Elements)
+	}
+}

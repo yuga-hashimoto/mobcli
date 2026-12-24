@@ -15,7 +15,7 @@ import (
 	"github.com/yuga-hashimoto/mobcli/internal/uitree"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "mobcli-last-tree.json")

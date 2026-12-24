@@ -11,6 +11,7 @@ import (
 
 type rawNode struct {
 	Text        string    `xml:"text,attr"`
+	Hint        string    `xml:"hint,attr"`
 	ResourceID  string    `xml:"resource-id,attr"`
 	Class       string    `xml:"class,attr"`
 	ContentDesc string    `xml:"content-desc,attr"`
@@ -67,6 +68,9 @@ func ParseAndroidXML(xmlData string) (CompactTree, error) {
 			label := strings.TrimSpace(n.Text)
 			if label == "" {
 				label = strings.TrimSpace(n.ContentDesc)
+			}
+			if label == "" {
+				label = strings.TrimSpace(n.Hint)
 			}
 			shortID := shortResourceID(n.ResourceID)
 			role := shortClass(n.Class)
