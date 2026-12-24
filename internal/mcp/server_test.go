@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -80,5 +82,50 @@ func TestMCPStdioLifecycleAndToolCalls(t *testing.T) {
 	}
 	if !strings.Contains(lines[4], `"isError":true`) || !strings.Contains(lines[4], "assert failed") {
 		t.Fatalf("unexpected assert response: %s", lines[4])
+	}
+}
+
+func TestMCPScreenshotInlineImage(t *testing.T) {
+	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01}
+	var capturedPath string
+	srv := &Server{
+		Version: "0.4.0",
+		Exec: func(args []string) (string, string, error) {
+			capturedPath = args[len(args)-1]
+			if err := os.WriteFile(capturedPath, pngBytes, 0o600); err != nil {
+				return "", "", err
+			}
+			return "Saved screenshot to " + capturedPath, "", nil
+		},
+	}
+
+	req := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"mobcli_screenshot","arguments":{"ios":true}}}`
+	out, ok := srv.HandleLine([]byte(req))
+	if !ok {
+		t.Fatalf("expected response")
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(out, &resp); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	result := resp["result"].(map[string]any)
+	if result["isError"].(bool) {
+		t.Fatalf("expected isError=false: %s", out)
+	}
+	content := result["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("expected 2 content blocks (text + image), got %d: %s", len(content), out)
+	}
+	imgBlock := content[1].(map[string]any)
+	if imgBlock["type"] != "image" || imgBlock["mimeType"] != "image/png" {
+		t.Fatalf("unexpected image block: %+v", imgBlock)
+	}
+	wantB64 := base64.StdEncoding.EncodeToString(pngBytes)
+	if imgBlock["data"] != wantB64 {
+		t.Fatalf("base64 mismatch: got %v want %s", imgBlock["data"], wantB64)
+	}
+	if _, err := os.Stat(capturedPath); !os.IsNotExist(err) {
+		t.Fatalf("expected temp screenshot file to be cleaned up, still exists: %s", capturedPath)
 	}
 }
